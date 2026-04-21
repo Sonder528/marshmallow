@@ -45,12 +45,14 @@ Basic example
 
 .. code-block:: python
 
-    from marshmallow import Schema, fields, ValidationError
+    from marshmallow import Schema, fields, validate, ValidationError
 
 
     class AddressSchema(Schema):
         street = fields.String(required=True)
-        zipcode = fields.String(validate=lambda x: len(x) == 5)
+        zipcode = fields.String(
+            validate=validate.Length(equal=5, error="Zipcode must be 5 characters")
+        )
 
 
     class PersonSchema(Schema):
@@ -75,19 +77,19 @@ Basic example
         print(e.messages)
         # {
         #     'age': ['Not a valid integer.'],
-        #     'address': {'zipcode': ['Invalid value.']}
+        #     'address': {'zipcode': ['Zipcode must be 5 characters']}
         # }
 
         # Readable string format (just print the exception!)
         print("\nReadable format (print(e) or str(e)):")
         print(e)
         # age: Not a valid integer.
-        # address.zipcode: Invalid value.
+        # address.zipcode: Zipcode must be 5 characters.
 
 With the readable format:
 
 - ``age: Not a valid integer.`` clearly indicates the top-level ``age`` field failed
-- ``address.zipcode: Invalid value.`` clearly indicates the nested ``zipcode`` field within ``address`` failed
+- ``address.zipcode: Zipcode must be 5 characters.`` clearly indicates the nested ``zipcode`` field within ``address`` failed
 
 
 Lists of nested schemas
