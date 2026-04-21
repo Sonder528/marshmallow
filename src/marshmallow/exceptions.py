@@ -12,85 +12,58 @@ class MarshmallowError(Exception):
     """Base class for all marshmallow-related errors."""
 
 
-def _get_field_path(
-    parent_path: str,
-    key: str | int,
-    *,
-    separator: str = ".",
-    index_format: str = "[{index}]",
-) -> str:
-    """Construct a field path from parent path and a key.
-
-    :param parent_path: The parent path (e.g., 'user', 'addresses[0]')
-    :param key: The current key (string for field names, int for list indices)
-    :param separator: The separator to use between field names
-    :param index_format: The format string for list indices
-    :return: The constructed path (e.g., 'user.name', 'addresses[0].city')
-    """
-    if isinstance(key, int):
-        index_str = index_format.format(index=key)
-        return f"{parent_path}{index_str}"
-    if parent_path:
-        return f"{parent_path}{separator}{key}"
-    return str(key)
-
-
-def _flatten_errors(
+def _format_error_messages(
     errors: typing.Any,
     parent_path: str = "",
-    *,
-    separator: str = ".",
-    index_format: str = "[{index}]",
-) -> dict[str, list[str]]:
-    """Recursively flatten nested error messages into a dictionary with dot-notation paths.
+) -> list[str]:
+    """Recursively format nested error messages into a list of human-readable strings.
+
+    Each string includes the full field path and the error message, making it easy
+    to see exactly which field failed validation at a glance.
 
     :param errors: The nested error structure (dict, list, or string)
     :param parent_path: The parent path to prepend to keys
-    :param separator: The separator to use between field names
-    :param index_format: The format string for list indices
-    :return: A dictionary with flattened paths as keys and error lists as values
+    :return: A list of formatted error strings
     """
-    result: dict[str, list[str]] = {}
+    result: list[str] = []
 
     def get_path(key: str | int) -> str:
-        return _get_field_path(
-            parent_path, key, separator=separator, index_format=index_format
-        )
+        if isinstance(key, int):
+            return f"{parent_path}[{key}]"
+        if parent_path:
+            return f"{parent_path}.{key}"
+        return str(key)
 
     if isinstance(errors, dict):
         for key, value in errors.items():
             current_path = get_path(key)
             if isinstance(value, dict):
-                nested = _flatten_errors(
-                    value, current_path, separator=separator, index_format=index_format
-                )
-                result.update(nested)
+                nested = _format_error_messages(value, current_path)
+                result.extend(nested)
             elif isinstance(value, list):
                 all_strings = all(isinstance(v, (str, bytes)) for v in value)
                 if all_strings:
-                    result[current_path] = [str(v) if isinstance(v, bytes) else v for v in value]
+                    for msg in value:
+                        msg_str = str(msg, "utf-8") if isinstance(msg, bytes) else str(msg)
+                        result.append(f"{current_path}: {msg_str}")
                 else:
-                    nested = _flatten_errors(
-                        value, current_path, separator=separator, index_format=index_format
-                    )
-                    result.update(nested)
+                    nested = _format_error_messages(value, current_path)
+                    result.extend(nested)
             elif isinstance(value, (str, bytes)):
-                result[current_path] = [str(value) if isinstance(value, bytes) else value]
+                msg_str = str(value, "utf-8") if isinstance(value, bytes) else str(value)
+                result.append(f"{current_path}: {msg_str}")
     elif isinstance(errors, list):
         for idx, value in enumerate(errors):
             current_path = get_path(idx)
             if isinstance(value, dict):
-                nested = _flatten_errors(
-                    value, current_path, separator=separator, index_format=index_format
-                )
-                result.update(nested)
+                nested = _format_error_messages(value, current_path)
+                result.extend(nested)
             elif isinstance(value, list):
-                nested = _flatten_errors(
-                    value, current_path, separator=separator, index_format=index_format
-                )
-                result.update(nested)
+                nested = _format_error_messages(value, current_path)
+                result.extend(nested)
             elif isinstance(value, (str, bytes)):
-                result[current_path] = [str(value) if isinstance(value, bytes) else value]
+                msg_str = str(value, "utf-8") if isinstance(value, bytes) else str(value)
+                result.append(f"{current_path}: {msg_str}")
 
     return result
 
@@ -138,23 +111,17 @@ class ValidationError(MarshmallowError):
             )
         return self.messages
 
-    def messages_with_path(
-        self,
-        *,
-        separator: str = ".",
-        index_format: str = "[{index}]",
-    ) -> dict[str, list[str]]:
-        """Return flattened error messages with dot-notation field paths.
+    def __str__(self) -> str:
+        """Return a human-readable string representation of the validation errors.
 
-        This method converts nested error dictionaries into a flat structure
-        where keys are dot-notation paths indicating exactly where each error
-        occurred in the nested data structure.
+        For nested schemas and lists of nested schemas (when ``messages`` is a dict),
+        this method formats errors with full field paths so you can immediately see
+        which field failed validation, at which level, and for what reason.
 
-        :param separator: The separator to use between field names (default: '.')
-        :param index_format: The format string for list indices (default: '[{index}]')
-        :return: A dictionary with field paths as keys and lists of error messages as values
+        For simple string or list messages, the original behavior is preserved for
+        backward compatibility.
 
-        Example:
+        Example (nested schema):
             >>> from marshmallow import Schema, fields, ValidationError
             >>>
             >>> class AddressSchema(Schema):
@@ -170,19 +137,18 @@ class ValidationError(MarshmallowError):
             >>> try:
             ...     schema.load({
             ...         'name': 'John',
-            ...         'age': 'invalid',
-            ...         'address': {'street': '123 Main St', 'zipcode': '123'}
+            ...         'age': 'not-a-number',
+            ...         'address': {
+            ...             'street': '123 Main St',
+            ...             'zipcode': '1234'
+            ...         }
             ...     })
             ... except ValidationError as e:
-            ...     print(e.messages_with_path())
-            {
-                'age': ['Not a valid integer.'],
-                'address.zipcode': ['Invalid value.']
-            }
+            ...     print(str(e))
+            age: Not a valid integer.
+            address.zipcode: Invalid value.
 
-        For lists of nested schemas:
-            >>> from marshmallow import Schema, fields, ValidationError
-            >>>
+        Example (list of nested schemas):
             >>> class ItemSchema(Schema):
             ...     name = fields.String(required=True)
             ...     price = fields.Float(required=True)
@@ -200,16 +166,15 @@ class ValidationError(MarshmallowError):
             ...         ]
             ...     })
             ... except ValidationError as e:
-            ...     print(e.messages_with_path())
-            {
-                'items[1].price': ['Not a valid number.'],
-                'items[2].name': ['Missing data for required field.']
-            }
+            ...     print(str(e))
+            items[1].price: Not a valid number.
+            items[2].name: Missing data for required field.
         """
-        normalized = self.normalized_messages()
-        return _flatten_errors(
-            normalized, "", separator=separator, index_format=index_format
-        )
+        if isinstance(self.messages, dict):
+            normalized = self.normalized_messages()
+            formatted = _format_error_messages(normalized, "")
+            return "\n".join(formatted)
+        return super().__str__()
 
 
 class RegistryError(NameError):
