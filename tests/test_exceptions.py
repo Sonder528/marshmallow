@@ -22,12 +22,21 @@ class TestValidationError:
         err = ValidationError("invalid email", field_name="email")
         assert err.field_name == "email"
 
-    def test_str(self):
+    def test_str_simple_message(self):
         err = ValidationError("invalid email")
         assert str(err) == "invalid email"
 
         err2 = ValidationError("invalid email", "email")
         assert str(err2) == "invalid email"
+
+    def test_str_list_message(self):
+        err = ValidationError(["error1", "error2"])
+        assert str(err) == "['error1', 'error2']"
+
+    def test_str_nested_dict_message(self):
+        messages = {"user": {"email": ["email is invalid"]}}
+        err = ValidationError(messages)
+        assert str(err) == "user.email: email is invalid"
 
     def test_stores_dictionaries_in_messages_dict(self):
         messages = {"user": {"email": ["email is invalid"]}}
@@ -43,19 +52,13 @@ class TestValidationError:
         )
 
 
-class TestValidationErrorMessagesWithPath:
-    def test_simple_flat_error(self):
-        err = ValidationError("invalid email", field_name="email")
-        result = err.messages_with_path()
-        assert result == {"email": ["invalid email"]}
-
-    def test_single_level_nested_error(self):
+class TestValidationErrorNestedErrors:
+    def test_single_level_nested_error_str(self):
         messages = {"user": {"email": ["email is invalid"]}}
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {"user.email": ["email is invalid"]}
+        assert str(err) == "user.email: email is invalid"
 
-    def test_multi_level_nested_error(self):
+    def test_multi_level_nested_error_str(self):
         messages = {
             "user": {
                 "profile": {
@@ -67,25 +70,21 @@ class TestValidationErrorMessagesWithPath:
             }
         }
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "user.profile.contact.email": ["invalid email format"],
-            "user.profile.contact.phone": ["invalid phone number"],
-        }
+        result = str(err)
+        assert "user.profile.contact.email: invalid email format" in result
+        assert "user.profile.contact.phone: invalid phone number" in result
 
-    def test_multiple_errors_same_level(self):
+    def test_multiple_errors_same_level_str(self):
         messages = {
             "name": ["name is required"],
             "age": ["age must be a number"],
         }
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "name": ["name is required"],
-            "age": ["age must be a number"],
-        }
+        result = str(err)
+        assert "name: name is required" in result
+        assert "age: age must be a number" in result
 
-    def test_list_index_errors(self):
+    def test_list_index_errors_str(self):
         messages = {
             "items": {
                 0: {"name": ["name is required"]},
@@ -93,13 +92,11 @@ class TestValidationErrorMessagesWithPath:
             }
         }
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "items[0].name": ["name is required"],
-            "items[1].price": ["price must be positive"],
-        }
+        result = str(err)
+        assert "items[0].name: name is required" in result
+        assert "items[1].price: price must be positive" in result
 
-    def test_nested_list_errors(self):
+    def test_nested_list_errors_str(self):
         messages = {
             "orders": {
                 0: {
@@ -112,14 +109,12 @@ class TestValidationErrorMessagesWithPath:
             }
         }
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "orders[0].items[0].sku": ["invalid sku"],
-            "orders[0].items[1].quantity": ["quantity must be > 0"],
-            "orders[1].customer_id": ["customer not found"],
-        }
+        result = str(err)
+        assert "orders[0].items[0].sku: invalid sku" in result
+        assert "orders[0].items[1].quantity: quantity must be > 0" in result
+        assert "orders[1].customer_id: customer not found" in result
 
-    def test_mixed_nested_and_list_errors(self):
+    def test_mixed_nested_and_list_errors_str(self):
         messages = {
             "user": {
                 "name": ["name is required"],
@@ -130,74 +125,39 @@ class TestValidationErrorMessagesWithPath:
             }
         }
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "user.name": ["name is required"],
-            "user.addresses[0].street": ["street is required"],
-            "user.addresses[1].zip": ["invalid zip code"],
-        }
+        result = str(err)
+        assert "user.name: name is required" in result
+        assert "user.addresses[0].street: street is required" in result
+        assert "user.addresses[1].zip: invalid zip code" in result
 
-    def test_custom_separator(self):
-        messages = {"user": {"profile": {"email": ["invalid email"]}}}
-        err = ValidationError(messages)
-        result = err.messages_with_path(separator="->")
-        assert result == {"user->profile->email": ["invalid email"]}
-
-    def test_custom_index_format(self):
-        messages = {"items": {0: {"name": ["required"]}, 1: {"price": ["invalid"]}}}
-        err = ValidationError(messages)
-        result = err.messages_with_path(index_format=".{index}")
-        assert result == {
-            "items.0.name": ["required"],
-            "items.1.price": ["invalid"],
-        }
-
-    def test_custom_separator_and_index_format(self):
-        messages = {
-            "orders": {
-                0: {
-                    "items": {
-                        0: {"sku": ["invalid"]},
-                    }
-                },
-            }
-        }
-        err = ValidationError(messages)
-        result = err.messages_with_path(separator="/", index_format="[{index}]")
-        assert result == {"orders/[0]/items/[0]/sku": ["invalid"]}
-
-    def test_schema_level_errors(self):
+    def test_schema_level_errors_str(self):
         messages = {SCHEMA: ["schema level error"]}
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {"_schema": ["schema level error"]}
+        assert str(err) == "_schema: schema level error"
 
-    def test_schema_errors_with_field_errors(self):
+    def test_schema_errors_with_field_errors_str(self):
         messages = {
             SCHEMA: ["invalid overall structure"],
             "name": ["name is required"],
             "user": {"email": ["invalid email"]},
         }
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "_schema": ["invalid overall structure"],
-            "name": ["name is required"],
-            "user.email": ["invalid email"],
-        }
+        result = str(err)
+        assert "_schema: invalid overall structure" in result
+        assert "name: name is required" in result
+        assert "user.email: invalid email" in result
 
-    def test_multiple_error_messages_same_field(self):
+    def test_multiple_error_messages_same_field_str(self):
         messages = {"password": ["too short", "must contain number", "must contain uppercase"]}
         err = ValidationError(messages)
-        result = err.messages_with_path()
-        assert result == {
-            "password": ["too short", "must contain number", "must contain uppercase"]
-        }
+        result = str(err)
+        assert "password: too short" in result
+        assert "password: must contain number" in result
+        assert "password: must contain uppercase" in result
 
-    def test_empty_messages(self):
+    def test_empty_messages_str(self):
         err = ValidationError({})
-        result = err.messages_with_path()
-        assert result == {}
+        assert str(err) == ""
 
     def test_with_schema_load_real_scenario(self):
         class AddressSchema(Schema):
@@ -232,9 +192,23 @@ class TestValidationErrorMessagesWithPath:
                 ]
             })
 
-        errors_with_path = excinfo.value.messages_with_path()
+        error_str = str(excinfo.value)
 
-        assert "ceo.age" in errors_with_path
-        assert "ceo.address.zipcode" in errors_with_path
-        assert "employees[0].address.zipcode" in errors_with_path
-        assert "employees[1].age" in errors_with_path
+        assert "ceo.age" in error_str
+        assert "ceo.address.zipcode" in error_str
+        assert "employees[0].address.zipcode" in error_str
+        assert "employees[1].age" in error_str
+
+    def test_messages_unchanged_for_backward_compatibility(self):
+        messages = {
+            "user": {
+                "profile": {
+                    "email": ["invalid email"]
+                }
+            }
+        }
+        err = ValidationError(messages)
+
+        assert err.messages == messages
+        assert err.normalized_messages() == messages
+        assert err.messages_dict == messages
