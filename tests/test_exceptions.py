@@ -1,6 +1,6 @@
 import pytest
 
-from marshmallow import Schema, fields
+from marshmallow import Schema, fields, validate
 from marshmallow.exceptions import SCHEMA, ValidationError
 
 
@@ -162,7 +162,9 @@ class TestValidationErrorNestedErrors:
     def test_with_schema_load_real_scenario(self):
         class AddressSchema(Schema):
             street = fields.String(required=True)
-            zipcode = fields.String(validate=lambda x: len(x) == 5)
+            zipcode = fields.String(
+                validate=validate.Length(equal=5, error="Zipcode must be 5 characters")
+            )
 
         class PersonSchema(Schema):
             name = fields.String(required=True)
